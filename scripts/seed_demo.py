@@ -15,7 +15,7 @@ token = "demo-manage-key"
 with SessionLocal() as db:
     link = db.query(Link).filter_by(code="launch").first()
     if not link:
-        link = Link(code="launch", url="https://github.com/Mariam899776/trimly",
+        link = Link(code="launch", url="https://github.com/Mariam899776/url-shortener-analytics",
                     token_hash=hashlib.sha256(token.encode()).hexdigest(), clicks=0)
         db.add(link)
         db.commit()
