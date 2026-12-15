@@ -17,8 +17,11 @@ from . import admin, analytics, security
 from .db import Click, Link, Report, SessionLocal, init_db, utcnow
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
+# Letters and digits that cannot be mistaken for each other, so a link is easy to read
+# out loud: no l or 1, no O or 0.
 ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_LEN = 6
+# Three different people reporting a link is enough to switch it off automatically.
 REPORTS_TO_DISABLE = 3
 
 limiter = security.RateLimiter()
@@ -36,6 +39,8 @@ def get_db():
 
 
 def client_ip(request: Request) -> str:
+    # Behind Vercel the real address is in x-forwarded-for, so it is read first.
+    # TRUST_PROXY=0 turns that off for a setup where the header cannot be trusted.
     fwd = request.headers.get("x-forwarded-for")
     if fwd and os.environ.get("TRUST_PROXY", "1") == "1":
         return fwd.split(",")[0].strip()
@@ -53,6 +58,8 @@ def hash_token(token: str) -> str:
 
 
 def new_code(db: Session) -> str:
+    # Try ten random codes and take the first one that is free. If all ten are taken,
+    # which would mean the space is nearly full, fall back to a longer code.
     for _ in range(10):
         code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LEN))
         if not db.scalar(select(Link.id).where(Link.code == code)):
@@ -75,6 +82,8 @@ class CreateIn(BaseModel):
 
 
 def authorised(link: Link | None, token: str | None) -> Link:
+    # A link is only manageable with its own token. Only the hash is stored, and the
+    # comparison is constant time so the token cannot be guessed from the timing.
     if not link or not token or not secrets.compare_digest(link.token_hash, hash_token(token)):
         raise HTTPException(404, "Link not found or wrong manage token.")
     return link
@@ -88,6 +97,7 @@ def health(db: Session = Depends(get_db)):
 
 @app.post("/api/links", status_code=201)
 def create_link(body: CreateIn, request: Request, db: Session = Depends(get_db)):
+    # Two limits on purpose: one stops a burst, the other stops a slow flood.
     rate_limit(request, "create-min", 10, 60)
     rate_limit(request, "create-hour", 60, 3600)
     try:
@@ -96,6 +106,7 @@ def create_link(body: CreateIn, request: Request, db: Session = Depends(get_db))
     except security.UrlRejected as e:
         raise HTTPException(422, str(e))
     token = secrets.token_urlsafe(18)
+    # The manage token is shown to the creator once. Only its hash goes in the database.
     expires = utcnow() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
     for attempt in range(3):
         code = alias or new_code(db)
@@ -147,6 +158,8 @@ class ReportIn(BaseModel):
 
 @app.post("/api/report")
 def report_link(body: ReportIn, request: Request, db: Session = Depends(get_db)):
+    # One report per address per link. Three different addresses and the link is
+    # switched off automatically, without waiting for the owner to check.
     rate_limit(request, "report", 5, 3600)
     link = db.scalar(select(Link).where(Link.code == body.code))
     if not link:
@@ -163,6 +176,8 @@ def report_link(body: ReportIn, request: Request, db: Session = Depends(get_db))
 
 
 def record_click(link_id: int, ip: str, ua: str, referer: str | None):
+    # Runs in the background after the redirect has already been sent, so a slow insert
+    # never delays the visitor. It uses its own session because the request one is closed.
     info = analytics.parse_ua(ua)
     db = SessionLocal()
     try:
@@ -187,6 +202,8 @@ def page(status: int, emoji: str, title: str, msg: str):
 
 @app.get("/{code}")
 def follow(code: str, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    # The checks run cheapest first: shape of the code, rate limit, does it exist,
+    # was it disabled, has it expired. Only then is the visitor redirected.
     if not security.ALIAS_RE.match(code):
         return page(404, "🔍", "Link not found", "Check the address and try again.")
     ip = client_ip(request)
