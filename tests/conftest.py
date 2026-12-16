@@ -4,6 +4,7 @@ import tempfile
 
 tmp = tempfile.mkdtemp()
 os.environ["DATABASE_URL"] = f"sqlite:///{tmp}/test.db"
+os.environ["ADMIN_SETUP_TOKEN"] = "test-setup-token"
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import pytest

@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import os
 import secrets
 import time
 
@@ -68,6 +69,10 @@ class PasswordIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class SetupIn(PasswordIn):
+    setup_token: str = Field(default="", max_length=200)
+
+
 def _limit(request: Request, bucket: str, n: int, window: float):
     from .main import rate_limit  # late import: avoids a circular import at start-up
     rate_limit(request, bucket, n, window)
@@ -79,9 +84,17 @@ def status(db: Session = Depends(get_db)):
 
 
 @router.post("/setup")
-def setup(body: PasswordIn, request: Request, db: Session = Depends(get_db)):
-    """First visit: whoever sets the password owns the admin area. Only works once."""
+def setup(body: SetupIn, request: Request, db: Session = Depends(get_db)):
+    """Create the admin password, once, and only with the deployment's setup token.
+
+    Without the token the first visitor could claim the admin area on a fresh deployment.
+    ADMIN_SETUP_TOKEN is set in the environment, typed into the form once, and removed
+    afterwards.
+    """
     _limit(request, "admin-login", 10, 300)
+    expected = os.environ.get("ADMIN_SETUP_TOKEN", "")
+    if not expected or not secrets.compare_digest(expected.encode(), body.setup_token.strip().encode()):
+        raise HTTPException(403, "This deployment has no admin yet. Set ADMIN_SETUP_TOKEN and enter it to create one.")
     if len(body.password) < 8:
         raise HTTPException(422, "Use at least 8 characters.")
     secret = secrets.token_hex(32)

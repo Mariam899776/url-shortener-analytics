@@ -38,3 +38,18 @@ def test_rate_limiter_window():
     ok, retry = rl.check("k", 3, 60)
     assert not ok and retry >= 1
     assert rl.check("other", 3, 60)[0]
+
+
+def test_client_ip_uses_the_last_forwarded_hop():
+    from app.main import client_ip
+
+    class Req:
+        def __init__(self, headers, host="10.0.0.7"):
+            self.headers = headers
+            self.client = type("C", (), {"host": host})()
+
+    # A caller who writes their own header gets the proxy's entry appended, and only that
+    # last entry is trusted, so a fresh address cannot be invented for every request.
+    assert client_ip(Req({"x-forwarded-for": "1.2.3.4, 203.0.113.9"})) == "203.0.113.9"
+    assert client_ip(Req({"x-forwarded-for": "203.0.113.9"})) == "203.0.113.9"
+    assert client_ip(Req({})) == "10.0.0.7"

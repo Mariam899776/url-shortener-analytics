@@ -39,11 +39,14 @@ def get_db():
 
 
 def client_ip(request: Request) -> str:
-    # Behind Vercel the real address is in x-forwarded-for, so it is read first.
-    # TRUST_PROXY=0 turns that off for a setup where the header cannot be trusted.
+    # Behind Vercel the proxy appends the caller's address to x-forwarded-for, so the last
+    # entry is the one it saw. Anything the caller typed sits in front of it and is ignored.
+    # TRUST_PROXY=0 turns the header off entirely for a setup without a proxy.
     fwd = request.headers.get("x-forwarded-for")
     if fwd and os.environ.get("TRUST_PROXY", "1") == "1":
-        return fwd.split(",")[0].strip()
+        parts = [p.strip() for p in fwd.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     return request.client.host if request.client else "unknown"
 
 

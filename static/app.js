@@ -173,16 +173,17 @@ async function adminPage() {
   const st = await api("/api/admin/status").catch(() => ({ configured: true }));
   const err = h("p", { class: "err" });
   const pw = h("input", { type: "password", placeholder: st.configured ? "Admin password" : "Choose an admin password (8+ characters)", "aria-label": "Password", autocomplete: st.configured ? "current-password" : "new-password" });
+  const setupToken = st.configured ? null : h("input", { type: "password", placeholder: "Setup token (ADMIN_SETUP_TOKEN)", "aria-label": "Setup token", autocomplete: "off" });
   const form = h("form", { class: "card form", style: "max-width:460px;margin-top:40px", onsubmit: async e => {
     e.preventDefault(); err.textContent = "";
     try {
-      const d = await api(st.configured ? "/api/admin/login" : "/api/admin/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: pw.value }) });
+      const d = await api(st.configured ? "/api/admin/login" : "/api/admin/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(st.configured ? { password: pw.value } : { password: pw.value, setup_token: setupToken.value }) });
       adminTok.set(d.token); adminDashboard("");
     } catch (ex) { err.textContent = ex.message; }
   } },
     h("h2", { style: "margin:0 0 6px" }, st.configured ? "Admin login" : "Set up admin access"),
-    h("p", { style: "color:var(--mut);margin:0 0 16px;font-size:14px" }, st.configured ? "Enter your password to manage links." : "First visit: the password you choose now becomes the admin password."),
-    pw, h("div", { style: "height:12px" }), h("button", { class: "btn", type: "submit" }, st.configured ? "Log in" : "Create password"), err);
+    h("p", { style: "color:var(--mut);margin:0 0 16px;font-size:14px" }, st.configured ? "Enter your password to manage links." : "First visit: this deployment needs its ADMIN_SETUP_TOKEN, and the password you choose becomes the admin password."),
+    setupToken || "", pw, h("div", { style: "height:12px" }), h("button", { class: "btn", type: "submit" }, st.configured ? "Log in" : "Create password"), err);
   app.replaceChildren(form);
 }
 
