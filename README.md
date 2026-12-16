@@ -18,7 +18,7 @@ Live: https://url-shortener-analytics-dx9i.vercel.app
 - **Privacy**: visitor IPs are never stored. Unique visitors are counted with a salted hash that rotates daily.
 - **Abuse protection** (see below).
 - **Manage keys instead of accounts**: the creator gets a secret key (kept in the browser's local storage and in a private analytics link). Only that key can view stats or delete the link.
-- **Admin page** at `/#/admin`: on a fresh deployment the first admin password is only accepted together with the `ADMIN_SETUP_TOKEN` environment variable, so the first visitor cannot claim the page (PBKDF2-hashed, 200k iterations). After that, sessions use signed 8-hour tokens and login attempts are rate limited. See all links and totals, search, disable/enable links, delete links and their data.
+- **Admin page** at `/#/admin`: on a fresh deployment the first admin password is only accepted together with the `ADMIN_SETUP_TOKEN` environment variable, unless the request comes from the machine itself (a local run), so the first visitor from the internet cannot claim the page (PBKDF2-hashed, 200k iterations). After that, sessions use signed 8-hour tokens and login attempts are rate limited. See all links and totals, search, disable/enable links, delete links and their data.
 - Fully documented API at `/api/docs` (OpenAPI).
 
 ![Admin page](docs/admin.png)

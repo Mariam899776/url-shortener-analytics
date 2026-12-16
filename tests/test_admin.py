@@ -62,3 +62,20 @@ def test_moderation_requires_login(client, make):
     link = make()
     assert client.post(f"/api/admin/links/{link['code']}/disable").status_code == 401
     assert client.delete(f"/api/admin/links/{link['code']}").status_code == 401
+
+
+def test_only_this_machine_may_create_the_first_admin(monkeypatch):
+    from app.admin import first_admin_allowed
+
+    class Req:
+        def __init__(self, host):
+            self.client = type("C", (), {"host": host})()
+
+    monkeypatch.delenv("ADMIN_SETUP_TOKEN", raising=False)
+    assert first_admin_allowed(Req("127.0.0.1"), "") is True
+    assert first_admin_allowed(Req("::1"), "") is True
+    assert first_admin_allowed(Req("203.0.113.9"), "") is False
+
+    monkeypatch.setenv("ADMIN_SETUP_TOKEN", "deploy-token")
+    assert first_admin_allowed(Req("203.0.113.9"), "deploy-token") is True
+    assert first_admin_allowed(Req("203.0.113.9"), "wrong") is False
