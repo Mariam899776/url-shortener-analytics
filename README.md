@@ -96,11 +96,3 @@ static/            single-page frontend (no build step)
 tests/             pytest suite
 scripts/           demo data seeder
 ```
-
-## How this was built
-
-I chose the idea, wrote the requirements and decided what shipped.
-An AI assistant wrote a large part of the code with me, including most of the first drafts.
-I reviewed every file, ran the app and the tests, and fixed what broke.
-When something did not match what I wanted, I changed it or had it redone.
-The limits above are things I ran into while testing, not guesses.
