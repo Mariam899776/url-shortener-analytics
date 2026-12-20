@@ -173,17 +173,29 @@ async function adminPage() {
   const st = await api("/api/admin/status").catch(() => ({ configured: true }));
   const err = h("p", { class: "err" });
   const pw = h("input", { type: "password", placeholder: st.configured ? "Admin password" : "Choose an admin password (8+ characters)", "aria-label": "Password", autocomplete: st.configured ? "current-password" : "new-password" });
-  const setupToken = st.configured ? null : h("input", { type: "password", placeholder: "Setup token (ADMIN_SETUP_TOKEN)", "aria-label": "Setup token", autocomplete: "off" });
+  const setupToken = h("input", { type: "password", placeholder: st.configured ? "Reset token (ADMIN_RESET_TOKEN)" : "Setup token (ADMIN_SETUP_TOKEN)", "aria-label": "Setup token", autocomplete: "off" });
+  const hint = h("p", { style: "color:var(--mut);margin:0 0 16px;font-size:14px" }, st.configured ? "Enter your password to manage links." : "First visit: this deployment needs its ADMIN_SETUP_TOKEN, and the password you choose becomes the admin password.");
+  const submit = h("button", { class: "btn", type: "submit" }, st.configured ? "Log in" : "Create password");
+  let resetting = !st.configured;
+  if (st.configured) setupToken.hidden = true;
+  const swap = st.configured ? h("button", { type: "button", class: "btn sm", style: "margin-left:8px", onclick: () => {
+    resetting = true;
+    setupToken.hidden = false;
+    pw.placeholder = "New admin password (8+ characters)";
+    submit.textContent = "Replace password";
+    hint.textContent = "Enter the deployment's ADMIN_RESET_TOKEN and a new password. It replaces the old one and signs out every other session.";
+    swap.remove();
+  } }, "Forgot the password?") : null;
   const form = h("form", { class: "card form", style: "max-width:460px;margin-top:40px", onsubmit: async e => {
     e.preventDefault(); err.textContent = "";
+    const loggingIn = st.configured && !resetting;
     try {
-      const d = await api(st.configured ? "/api/admin/login" : "/api/admin/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(st.configured ? { password: pw.value } : { password: pw.value, setup_token: setupToken.value }) });
+      const d = await api(loggingIn ? "/api/admin/login" : "/api/admin/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(loggingIn ? { password: pw.value } : { password: pw.value, setup_token: setupToken.value }) });
       adminTok.set(d.token); adminDashboard("");
     } catch (ex) { err.textContent = ex.message; }
   } },
     h("h2", { style: "margin:0 0 6px" }, st.configured ? "Admin login" : "Set up admin access"),
-    h("p", { style: "color:var(--mut);margin:0 0 16px;font-size:14px" }, st.configured ? "Enter your password to manage links." : "First visit: this deployment needs its ADMIN_SETUP_TOKEN, and the password you choose becomes the admin password."),
-    setupToken || "", pw, h("div", { style: "height:12px" }), h("button", { class: "btn", type: "submit" }, st.configured ? "Log in" : "Create password"), err);
+    hint, setupToken, pw, h("div", { style: "height:12px" }), h("div", {}, submit, swap || ""), err);
   app.replaceChildren(form);
 }
 

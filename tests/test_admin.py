@@ -79,3 +79,25 @@ def test_only_this_machine_may_create_the_first_admin(monkeypatch):
     monkeypatch.setenv("ADMIN_SETUP_TOKEN", "deploy-token")
     assert first_admin_allowed(Req("203.0.113.9"), "deploy-token") is True
     assert first_admin_allowed(Req("203.0.113.9"), "wrong") is False
+
+
+def test_lost_password_can_be_replaced_with_the_reset_token(client, monkeypatch):
+    monkeypatch.delenv("ADMIN_RESET_TOKEN", raising=False)
+    client.post("/api/admin/setup", json={"password": "correct horse", "setup_token": "test-setup-token"})
+    assert client.post("/api/admin/setup", json={"password": "new password 1"}).status_code == 409
+    assert client.post("/api/admin/setup", json={"password": "new password 1", "setup_token": "nope"}).status_code == 409
+    assert client.post("/api/admin/login", json={"password": "correct horse"}).status_code == 200
+
+    monkeypatch.setenv("ADMIN_RESET_TOKEN", "deploy-reset")
+    r = client.post("/api/admin/setup", json={"password": "new password 1", "setup_token": "deploy-reset"})
+    assert r.status_code == 200 and r.json()["token"]
+    assert client.post("/api/admin/login", json={"password": "correct horse"}).status_code == 401
+    tok = client.post("/api/admin/login", json={"password": "new password 1"}).json()["token"]
+    assert client.get("/api/admin/overview", headers=auth(tok)).status_code == 200
+
+
+def test_reset_token_does_not_create_the_first_admin(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_RESET_TOKEN", "deploy-reset")
+    monkeypatch.delenv("ADMIN_SETUP_TOKEN", raising=False)
+    assert client.post("/api/admin/setup", json={"password": "correct horse", "setup_token": "deploy-reset"}).status_code == 403
+    assert client.get("/api/admin/status").json() == {"configured": False}

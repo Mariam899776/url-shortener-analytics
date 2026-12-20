@@ -101,27 +101,58 @@ def status(db: Session = Depends(get_db)):
     return {"configured": _get(db, "password") is not None}
 
 
-@router.post("/setup")
-def setup(body: SetupIn, request: Request, db: Session = Depends(get_db)):
-    """Create the admin password, once, and only with the deployment's setup token.
+def reset_token_allowed(setup_token: str = "") -> bool:
+    """May this request replace an admin password that is already set?
 
-    Without the token the first visitor could claim the admin area on a fresh deployment.
-    ADMIN_SETUP_TOKEN is set in the environment, typed into the form once, and removed
-    afterwards.
+    Only with the deployment's ADMIN_RESET_TOKEN. It is the way back in when the password
+    is lost: set it in the environment, enter it once, then remove it again.
     """
-    _limit(request, "admin-login", 10, 300)
-    if not first_admin_allowed(request, body.setup_token):
-        raise HTTPException(403, "This deployment has no admin yet. Set ADMIN_SETUP_TOKEN and enter it to create one.")
-    if len(body.password) < 8:
-        raise HTTPException(422, "Use at least 8 characters.")
+    expected = os.environ.get("ADMIN_RESET_TOKEN", "")
+    given = (setup_token or "").strip()
+    return bool(expected) and secrets.compare_digest(expected.encode(), given.encode())
+
+
+def _save_admin(db: Session, password: str, replace: bool) -> str:
     secret = secrets.token_hex(32)
-    db.add(Setting(key="password", value=hash_password(body.password)))
-    db.add(Setting(key="secret", value=secret))
+    rows = {"password": hash_password(password), "secret": secret}
+    for key, value in rows.items():
+        row = db.get(Setting, key)
+        if row is None:
+            db.add(Setting(key=key, value=value))
+        elif replace:
+            row.value = value
+        else:
+            raise HTTPException(409, "Admin password is already set.")
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Admin password is already set.")
+    return secret
+
+
+@router.post("/setup")
+def setup(body: SetupIn, request: Request, db: Session = Depends(get_db)):
+    """Create the admin password, or replace it with the deployment's reset token.
+
+    Creating it the first time needs ADMIN_SETUP_TOKEN from anywhere but the machine itself,
+    so the first visitor cannot claim a fresh deployment. Replacing it needs
+    ADMIN_RESET_TOKEN, so losing the password does not mean losing the admin area for good.
+    """
+    _limit(request, "admin-login", 10, 300)
+    configured = _get(db, "password") is not None
+    if configured:
+        if not reset_token_allowed(body.setup_token):
+            raise HTTPException(
+                409,
+                "An admin password is already set. To replace it, set ADMIN_RESET_TOKEN on the "
+                "deployment and enter it here.",
+            )
+    elif not first_admin_allowed(request, body.setup_token):
+        raise HTTPException(403, "This deployment has no admin yet. Set ADMIN_SETUP_TOKEN and enter it to create one.")
+    if len(body.password) < 8:
+        raise HTTPException(422, "Use at least 8 characters.")
+    secret = _save_admin(db, body.password, replace=configured)
     return {"token": make_token(secret)}
 
 
